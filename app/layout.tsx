@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Live Q&A",
-  description: "Ask and upvote questions",
+  title: "Live Q&A & Polling",
+  description: "Ask questions, participate in live polls, and earn credits/points in real-time.",
 };
 
 export default function RootLayout({

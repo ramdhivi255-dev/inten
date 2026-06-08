@@ -1,23 +1,22 @@
 @import "tailwindcss";
 
 @theme {
-  --color-background: #f5f6fb;
-  --color-surface: #ffffff;
-  --color-foreground: #1a1a23;
-  --color-muted: #71717a;
-  --color-border: #e7e7f0;
+  --color-background: #0f172a; /* Slate 900 */
+  --color-surface: #1e293b;    /* Slate 800 */
+  --color-surface-hover: #334155; /* Slate 700 */
+  --color-foreground: #f8fafc; /* Slate 50 */
+  --color-muted: #94a3b8;      /* Slate 400 */
+  --color-border: #334155;     /* Slate 700 */
 
-  --color-brand: #5b54e8;
-  --color-brand-strong: #4a43d6;
-  --color-brand-soft: #edecfd;
+  --color-brand: #6366f1;       /* Indigo 500 */
+  --color-brand-strong: #4f46e5; /* Indigo 600 */
+  --color-brand-soft: rgba(99, 102, 241, 0.1);
 
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 @layer base {
-  /* Tailwind v4 defaults `border` to currentColor — pin it to the theme so
-     plain `border` utilities render a soft, intentional line. */
   *,
   ::before,
   ::after {
@@ -27,13 +26,13 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
-    /* subtle brand glow behind the header */
     background-image: radial-gradient(
       48rem 24rem at 50% -8rem,
-      color-mix(in oklab, var(--color-brand) 18%, transparent),
+      color-mix(in oklab, var(--color-brand) 12%, transparent),
       transparent 70%
     );
     background-repeat: no-repeat;
+    min-height: 100vh;
   }
 
   ::selection {
