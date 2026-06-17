@@ -121,5 +121,5 @@ export async function getLeaderboard() {
     scores[v.voter_id].credits += 10;
   });
 
-  return Object.values(scores).sort((a, b) => b.credits - a.credits);
+  return Object.values(scores).sort((a, b) => b.credits !== a.credits ? b.credits - a.credits : a.name.localeCompare(b.name));
 }

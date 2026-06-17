@@ -215,7 +215,7 @@ export default function AdminPage() {
                       name="correct-option"
                       checked={correctOption === idx}
                       onChange={() => setCorrectOption(idx)}
-                      className="h-4 w-4 accent-brand cursor-pointer"
+                      className="h-4 w-4 accent-brand cursor-pointer shrink-0"
                     />
                     <input
                       type="text"
@@ -229,8 +229,31 @@ export default function AdminPage() {
                       className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-brand"
                       required={idx < 2} // At least 2 options required
                     />
+                    {pollOptions.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = pollOptions.filter((_, i) => i !== idx);
+                          setPollOptions(next);
+                          if (correctOption === idx) setCorrectOption(0);
+                          else if (correctOption > idx) setCorrectOption(correctOption - 1);
+                        }}
+                        className="text-muted hover:text-red-400 p-2 shrink-0 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                 ))}
+                {pollOptions.length < 8 && (
+                  <button
+                    type="button"
+                    onClick={() => setPollOptions([...pollOptions, ""])}
+                    className="mt-2 text-xs font-semibold text-brand hover:text-brand-strong cursor-pointer"
+                  >
+                    + Add Option
+                  </button>
+                )}
                 <span className="text-[11px] text-muted block mt-1">
                   * Select the radio button corresponding to the correct answer.
                 </span>

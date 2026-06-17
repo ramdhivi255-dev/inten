@@ -30,7 +30,7 @@ export default function QuestionsList({
   initialQuestions: Question[];
   initialHasMore: boolean;
 }) {
-  const [activeTab, setActiveTab] = useState<"poll" | "qa" | "leaderboard">("poll");
+  const [activeTab, setActiveTab] = useState<"poll" | "qa" | "leaderboard" | "aichat">("poll");
   const [questions, setQuestions] = useState(initialQuestions);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
@@ -49,8 +49,20 @@ export default function QuestionsList({
   const [userPollVote, setUserPollVote] = useState<{ selected_option: number; is_correct: boolean } | null>(null);
   const [submittingPoll, setSubmittingPoll] = useState(false);
 
+  // User-side Create Poll State
+  const [showCreatePoll, setShowCreatePoll] = useState(false);
+  const [newPollQuestion, setNewPollQuestion] = useState("");
+  const [newPollOptions, setNewPollOptions] = useState<string[]>(["", ""]);
+  const [newCorrectOption, setNewCorrectOption] = useState<number>(0);
+  const [creatingPoll, setCreatingPoll] = useState(false);
+
   // Leaderboard State
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+
+  // AI Chat State
+  const [aiInput, setAiInput] = useState("");
+  const [aiChatLog, setAiChatLog] = useState<{ role: "user" | "ai"; content: string }[]>([]);
+  const [isAiLoading, setIsAiLoading] = useState(false);
 
   // Hydration state
   const [hydrated, setHydrated] = useState(false);
@@ -239,6 +251,72 @@ export default function QuestionsList({
     }
   }
 
+  async function handleCreatePoll(e: React.FormEvent) {
+    e.preventDefault();
+    const filteredOptions = newPollOptions.filter((o) => o.trim() !== "");
+    if (!newPollQuestion.trim() || filteredOptions.length < 2) {
+      alert("Please provide a question and at least 2 options.");
+      return;
+    }
+
+    setCreatingPoll(true);
+    try {
+      const res = await fetch("/api/questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          body: newPollQuestion,
+          type: "poll",
+          options: filteredOptions,
+          correct_option: newCorrectOption,
+          is_active: true,
+          author: voterName,
+        }),
+      });
+
+      if (res.ok) {
+        setNewPollQuestion("");
+        setNewPollOptions(["", ""]);
+        setNewCorrectOption(0);
+        setShowCreatePoll(false);
+        await fetchActivePollInfo();
+      } else {
+        alert("Error creating poll");
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setCreatingPoll(false);
+    }
+  }
+
+  async function submitAiChat() {
+    if (!aiInput.trim() || isAiLoading) return;
+    const q = aiInput.trim();
+    setAiInput("");
+    setAiChatLog((prev) => [...prev, { role: "user", content: q }]);
+    setIsAiLoading(true);
+
+    try {
+      const res = await fetch("/api/ai-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: q })
+      });
+      const data = await res.json();
+      
+      if (res.ok) {
+        setAiChatLog((prev) => [...prev, { role: "ai", content: data.answer }]);
+      } else {
+        setAiChatLog((prev) => [...prev, { role: "ai", content: `Error: ${data.error}` }]);
+      }
+    } catch (err) {
+      setAiChatLog((prev) => [...prev, { role: "ai", content: "Something went wrong." }]);
+    } finally {
+      setIsAiLoading(false);
+    }
+  }
+
   async function loadMore() {
     setLoading(true);
     const res = await fetch(`/api/questions?offset=${questions.length}`);
@@ -265,6 +343,7 @@ export default function QuestionsList({
           {activeTab === "poll" && "Answer the active live poll and see how others voted."}
           {activeTab === "qa" && "Ask a question, upvote the ones you want answered."}
           {activeTab === "leaderboard" && "Check who has scored the most points!"}
+          {activeTab === "aichat" && "Ask our AI assistant any questions you have!"}
         </p>
       </header>
 
@@ -346,114 +425,215 @@ export default function QuestionsList({
         >
           Leaderboard
         </button>
+        <button
+          onClick={() => setActiveTab("aichat")}
+          className={`flex-1 rounded-lg py-2.5 text-sm font-semibold transition-all cursor-pointer ${
+            activeTab === "aichat"
+              ? "bg-brand text-white shadow-sm"
+              : "text-muted hover:text-foreground hover:bg-background/40"
+          }`}
+        >
+          AI Chat
+        </button>
       </nav>
 
       {/* Tab Contents */}
       {activeTab === "poll" && (
         <section className="space-y-4">
-          {!activePoll ? (
-            <div className="rounded-2xl border border-dashed border-border p-12 text-center text-muted">
-              <div className="mx-auto w-12 h-12 flex items-center justify-center rounded-full bg-surface mb-3">
-                <span className="text-xl">⌛</span>
+          {(showCreatePoll || !activePoll) ? (
+            <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="text-lg font-bold text-foreground">Create a Live Poll</h2>
+                {activePoll && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePoll(false)}
+                    className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
               </div>
-              <p className="font-semibold text-sm text-foreground">Waiting for host to launch a poll...</p>
-              <p className="text-xs text-muted mt-1">Polls will automatically show up here once launched.</p>
+              <form onSubmit={handleCreatePoll} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-muted mb-1.5 uppercase">Question</label>
+                  <input
+                    type="text"
+                    placeholder="What is your question?"
+                    value={newPollQuestion}
+                    onChange={(e) => setNewPollQuestion(e.target.value)}
+                    className="w-full rounded-xl border border-border bg-background px-4 py-2.5 text-sm text-foreground outline-none focus:border-brand"
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2.5">
+                  <label className="block text-xs font-semibold text-muted uppercase">Options</label>
+                  {newPollOptions.map((opt, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="new-correct-option"
+                        checked={newCorrectOption === idx}
+                        onChange={() => setNewCorrectOption(idx)}
+                        className="h-4 w-4 accent-brand cursor-pointer shrink-0"
+                      />
+                      <input
+                        type="text"
+                        placeholder={`Option ${idx + 1}`}
+                        value={opt}
+                        onChange={(e) => {
+                          const next = [...newPollOptions];
+                          next[idx] = e.target.value;
+                          setNewPollOptions(next);
+                        }}
+                        className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-brand"
+                        required={idx < 2}
+                      />
+                      {newPollOptions.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = newPollOptions.filter((_, i) => i !== idx);
+                            setNewPollOptions(next);
+                            if (newCorrectOption === idx) setNewCorrectOption(0);
+                            else if (newCorrectOption > idx) setNewCorrectOption(newCorrectOption - 1);
+                          }}
+                          className="text-muted hover:text-red-400 p-2 shrink-0 cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {newPollOptions.length < 8 && (
+                    <button
+                      type="button"
+                      onClick={() => setNewPollOptions([...newPollOptions, ""])}
+                      className="mt-2 text-xs font-semibold text-brand hover:text-brand-strong cursor-pointer"
+                    >
+                      + Add Option
+                    </button>
+                  )}
+                  <span className="text-[11px] text-muted block mt-1">
+                    * Select the radio button corresponding to the correct answer.
+                  </span>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={creatingPoll}
+                  className="w-full rounded-xl bg-brand py-2.5 text-sm font-semibold text-white hover:bg-brand-strong transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  {creatingPoll ? "Launching..." : "Launch Poll Live"}
+                </button>
+              </form>
             </div>
           ) : (
-            <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
-              <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-brand/10 border border-brand/20 px-3 py-1 text-xs font-semibold text-brand">
-                <span className="h-1.5 w-1.5 rounded-full bg-brand animate-ping" />
-                Live Poll
-              </span>
-              <h2 className="text-xl font-semibold text-foreground mb-6 leading-snug">{activePoll.body}</h2>
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-brand/10 border border-brand/20 px-3 py-1 text-xs font-semibold text-brand">
+                  <span className="h-1.5 w-1.5 rounded-full bg-brand animate-ping" />
+                  Live Poll
+                </span>
+                <button
+                  onClick={() => setShowCreatePoll(true)}
+                  className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+                >
+                  + Create New Poll
+                </button>
+              </div>
+              <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
+                <h2 className="text-xl font-semibold text-foreground mb-6 leading-snug">{activePoll.body}</h2>
 
-              {userPollVote ? (
-                // User has voted: display results
-                <div className="space-y-4">
-                  <div className="p-4 rounded-xl mb-4 text-sm font-medium border flex items-center justify-between">
-                    {userPollVote.is_correct ? (
-                      <div className="flex items-center gap-2 text-emerald-400">
-                        <span>✅ Correct Answer!</span>
-                        <span className="bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full text-xs font-bold">
-                          +10 Credits
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="text-red-400">
-                        ❌ Incorrect (Correct option is: {activePoll.options[activePoll.correct_option]})
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-3">
-                    {activePoll.options.map((opt, idx) => {
-                      const count = pollVotes[idx] || 0;
-                      const pct = totalPollVotes > 0 ? Math.round((count / totalPollVotes) * 100) : 0;
-                      const wasSelected = userPollVote.selected_option === idx;
-                      const isCorrect = idx === activePoll.correct_option;
-
-                      return (
-                        <div
-                          key={idx}
-                          className={`relative rounded-xl border p-4 overflow-hidden ${
-                            isCorrect
-                              ? "border-emerald-500/30 bg-emerald-950/10"
-                              : wasSelected
-                              ? "border-red-500/30 bg-red-950/10"
-                              : "border-border bg-background/30"
-                          }`}
-                        >
-                          <div
-                            className={`absolute inset-y-0 left-0 transition-all duration-500 ${
-                              isCorrect
-                                ? "bg-emerald-500/5"
-                                : wasSelected
-                                ? "bg-red-500/5"
-                                : "bg-brand/5"
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                          <div className="relative flex justify-between items-center text-sm">
-                            <span className="font-semibold text-foreground flex items-center gap-2">
-                              {opt}
-                              {isCorrect && (
-                                <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded-md font-bold uppercase">
-                                  Correct
-                                </span>
-                              )}
-                              {wasSelected && !isCorrect && (
-                                <span className="text-[10px] bg-red-500/20 text-red-400 px-1.5 py-0.5 rounded-md font-bold uppercase">
-                                  Your Pick
-                                </span>
-                              )}
-                            </span>
-                            <span className="font-bold text-muted text-xs tabular-nums">
-                              {pct}%
-                            </span>
-                          </div>
+                {userPollVote ? (
+                  // User has voted: display results
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-xl mb-4 text-sm font-medium border flex items-center justify-between">
+                      {userPollVote.is_correct ? (
+                        <div className="flex items-center gap-2 text-emerald-400">
+                          <span>✅ Correct Answer!</span>
+                          <span className="bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full text-xs font-bold">
+                            +10 Credits
+                          </span>
                         </div>
-                      );
-                    })}
+                      ) : (
+                        <div className="text-red-400">
+                          ❌ Incorrect (Correct option is: {activePoll.options[activePoll.correct_option]})
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-3">
+                      {activePoll.options.map((opt, idx) => {
+                        const count = pollVotes[idx] || 0;
+                        const pct = totalPollVotes > 0 ? Math.round((count / totalPollVotes) * 100) : 0;
+                        const wasSelected = userPollVote.selected_option === idx;
+                        const isCorrect = idx === activePoll.correct_option;
+
+                        return (
+                          <div
+                            key={idx}
+                            className={`relative rounded-xl border p-4 overflow-hidden ${
+                              isCorrect
+                                ? "border-emerald-500/30 bg-emerald-950/10"
+                                : wasSelected
+                                ? "border-red-500/30 bg-red-950/10"
+                                : "border-border bg-background/30"
+                            }`}
+                          >
+                            <div
+                              className={`absolute inset-y-0 left-0 transition-all duration-500 ${
+                                isCorrect
+                                  ? "bg-emerald-500/5"
+                                  : wasSelected
+                                  ? "bg-red-500/5"
+                                  : "bg-brand/5"
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                            <div className="relative flex justify-between items-center text-sm">
+                              <span className="font-semibold text-foreground flex items-center gap-2">
+                                {opt}
+                                {isCorrect && (
+                                  <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded-md font-bold uppercase">
+                                    Correct
+                                  </span>
+                                )}
+                                {wasSelected && !isCorrect && (
+                                  <span className="text-[10px] bg-red-500/20 text-red-400 px-1.5 py-0.5 rounded-md font-bold uppercase">
+                                    Your Pick
+                                  </span>
+                                )}
+                              </span>
+                              <span className="font-bold text-muted text-xs tabular-nums">
+                                {pct}%
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="text-xs text-muted text-right mt-3 font-semibold">
+                      Total poll submissions: {totalPollVotes}
+                    </div>
                   </div>
-                  <div className="text-xs text-muted text-right mt-3 font-semibold">
-                    Total poll submissions: {totalPollVotes}
+                ) : (
+                  // User hasn't voted: display options
+                  <div className="space-y-3">
+                    {activePoll.options.map((opt, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => submitPollAnswer(idx)}
+                        disabled={submittingPoll}
+                        className="w-full text-left rounded-xl border border-border bg-background p-4 text-sm font-semibold text-foreground hover:border-brand hover:bg-brand-soft/20 transition-all duration-200 cursor-pointer disabled:opacity-50"
+                      >
+                        {opt}
+                      </button>
+                    ))}
                   </div>
-                </div>
-              ) : (
-                // User hasn't voted: display options
-                <div className="space-y-3">
-                  {activePoll.options.map((opt, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => submitPollAnswer(idx)}
-                      disabled={submittingPoll}
-                      className="w-full text-left rounded-xl border border-border bg-background p-4 text-sm font-semibold text-foreground hover:border-brand hover:bg-brand-soft/20 transition-all duration-200 cursor-pointer disabled:opacity-50"
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -594,6 +774,55 @@ export default function QuestionsList({
                 })}
               </div>
             )}
+          </div>
+        </section>
+      )}
+      {activeTab === "aichat" && (
+        <section className="space-y-4">
+          <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm flex flex-col h-[500px]">
+            <div className="flex-1 overflow-y-auto space-y-4 mb-4 pr-2">
+              {aiChatLog.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-muted text-center space-y-3">
+                  <div className="w-12 h-12 flex items-center justify-center rounded-full bg-brand/10 text-2xl">
+                    🤖
+                  </div>
+                  <p className="text-sm font-medium">Hello {voterName}! I am your AI assistant.<br/>Ask me anything.</p>
+                </div>
+              ) : (
+                aiChatLog.map((msg, idx) => (
+                  <div key={idx} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                    <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${msg.role === "user" ? "bg-brand text-white rounded-br-sm" : "bg-background border border-border text-foreground rounded-bl-sm"}`}>
+                      {msg.content}
+                    </div>
+                  </div>
+                ))
+              )}
+              {isAiLoading && (
+                <div className="flex justify-start">
+                  <div className="bg-background border border-border text-muted rounded-2xl rounded-bl-sm px-4 py-3 text-sm animate-pulse">
+                    AI is thinking...
+                  </div>
+                </div>
+              )}
+            </div>
+            
+            <div className="flex gap-2 shrink-0">
+              <input
+                value={aiInput}
+                onChange={(e) => setAiInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && submitAiChat()}
+                placeholder="Message AI..."
+                disabled={isAiLoading}
+                className="flex-1 rounded-xl border border-border bg-background px-4 py-2.5 text-sm text-foreground outline-none placeholder:text-muted focus:border-brand disabled:opacity-50"
+              />
+              <button
+                onClick={submitAiChat}
+                disabled={isAiLoading || !aiInput.trim()}
+                className="rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-strong cursor-pointer disabled:opacity-50"
+              >
+                Send
+              </button>
+            </div>
           </div>
         </section>
       )}
